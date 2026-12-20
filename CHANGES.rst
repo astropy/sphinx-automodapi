@@ -4,7 +4,10 @@ Changes in sphinx-automodapi
 0.23.0 (unreleased)
 -------------------
 
-- No changes yet.
+- Added the ``automodapi_warn_missing_docstring`` configuration option and the
+  ``:warn-missing-docstring:`` / ``:no-warn-missing-docstring:`` directive
+  options to emit warnings for public functions, methods, properties and
+  classes without a docstring. [#45]
 
 0.22.1 (2026-10-15)
 -------------------

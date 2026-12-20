@@ -536,3 +536,51 @@ def test_am_replacer_cython(tmpdir, cython_testpackage):  # noqa
         result = f.read()
 
     assert result == am_replacer_cython_expected
+
+
+am_replacer_missing_docstring_str = """
+This comes before
+
+.. automodapi:: sphinx_automodapi.tests.example_module.nodocstrings
+{options}
+
+This comes after
+"""
+
+
+@pytest.mark.parametrize('conf_value,options,expect_error', [
+    (False, '', False),
+    (True, '', True),
+    (False, ':warn-missing-docstring:', True),
+    (True, ':no-warn-missing-docstring:', False),
+])
+def test_am_replacer_warn_missing_docstring(tmpdir, capsys, conf_value,
+                                            options, expect_error):
+    """
+    Tests the automodapi_warn_missing_docstring configuration option and the
+    :warn-missing-docstring: / :no-warn-missing-docstring: directive options.
+    """
+
+    with open(tmpdir.join('index.rst').strpath, 'w') as f:
+        options_str = f'\n    {options}' if options else ''
+        f.write(am_replacer_missing_docstring_str.format(options=options_str))
+
+    run_sphinx_in_tmpdir(
+        tmpdir,
+        additional_conf={'automodapi_warn_missing_docstring': conf_value},
+        expect_error=expect_error)
+
+    stdout, stderr = capsys.readouterr()
+
+    modname = 'sphinx_automodapi.tests.example_module.nodocstrings'
+    if expect_error:
+        for kind, objname in [('function', 'undocumented_function'),
+                              ('method', 'PartlyDocumented.undocumented_method'),
+                              ('property', 'PartlyDocumented.undocumented_property')]:
+            msg = f"public {kind} '{modname}.{objname}' has no docstring"
+            assert msg in stderr
+        for objname in ['documented_function', 'PartlyDocumented',
+                        'PartlyDocumented.documented_method']:
+            assert f"'{modname}.{objname}' has no docstring" not in stderr
+    else:
+        assert 'has no docstring' not in stderr

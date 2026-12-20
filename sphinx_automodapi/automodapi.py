@@ -72,8 +72,14 @@ It accepts the following options:
         alphabetically (if ``__all__`` is not present, the objects are found
         using `dir`, which always gives a sorted list).
 
+    * ``:warn-missing-docstring:`` / ``:no-warn-missing-docstring:``
+        Specify whether or not to emit a warning for public functions, methods,
+        properties and classes that have no docstring. This overrides the
+        default global configuration set in
+        ``automodapi_warn_missing_docstring``.
 
-This extension also adds five sphinx configuration options:
+
+This extension also adds seven sphinx configuration options:
 
 * ``automodapi_inheritance_diagram``
     Should be a boolean that indicates whether to show inheritance diagrams
@@ -108,6 +114,12 @@ This extension also adds five sphinx configuration options:
     Should be a bool and if ``True`` properties are treated as attributes in the
     documentation meaning that no property specific documentation is generated.
     Defaults to ``True``.
+
+* ``automodapi_warn_missing_docstring``
+    Should be a bool and if ``True``, a warning is emitted for public functions,
+    methods, properties and classes that have no docstring. This can be
+    overridden per directive with ``:warn-missing-docstring:`` or
+    ``:no-warn-missing-docstring:``. Defaults to ``False``.
 
 .. _automodule: http://sphinx-doc.org/latest/ext/autodoc.html?highlight=automodule#directive-automodule
 """
@@ -261,6 +273,7 @@ def automodapi_replace(sourcestr, app, dotoctree=True, docname=None,
             allowothers = False
             noindex = False
             sort = False
+            warnmissing = app.config.automodapi_warn_missing_docstring
 
             # look for actual options
             unknownops = []
@@ -292,6 +305,10 @@ def automodapi_replace(sourcestr, app, dotoctree=True, docname=None,
                     noindex = True
                 elif opname == 'sort':
                     sort = True
+                elif opname == 'warn-missing-docstring':
+                    warnmissing = True
+                elif opname == 'no-warn-missing-docstring':
+                    warnmissing = False
                 else:
                     unknownops.append(opname)
 
@@ -308,7 +325,7 @@ def automodapi_replace(sourcestr, app, dotoctree=True, docname=None,
             if len(hds) < 2:
                 msg = 'Not enough headings (got {0}, need 2), using default -^'
                 if warnings:
-                    logger.warning(msg.format(len(hds)), location)
+                    logger.warning(msg.format(len(hds)), location=location)
                 hds = '-^'
             h1, h2 = hds[:2]
 
@@ -317,10 +334,13 @@ def automodapi_replace(sourcestr, app, dotoctree=True, docname=None,
                 opsstrs = ','.join(unknownops)
                 msg = 'Found additional options ' + opsstrs + ' in automodapi.'
                 if warnings:
-                    logger.warning(msg, location)
+                    logger.warning(msg, location=location)
 
             ispkg, hascls, hasfuncs, hasother, toskip = _mod_info(
                 modnm, toskip, includes, onlylocals=onlylocals)
+
+            if warnmissing and warnings:
+                _warn_missing_docstrings(modnm, toskip, onlylocals, location)
 
             # add automodule directive only if no-main-docstr isn't present
             if maindocstr:
@@ -427,6 +447,48 @@ def automodapi_replace(sourcestr, app, dotoctree=True, docname=None,
         return sourcestr
 
 
+def _warn_missing_docstrings(modname, skip, onlylocals, location):
+    """
+    Emit a warning for each public object in ``modname`` that has no
+    docstring. Classes in the module are also checked for undocumented public
+    methods and properties.
+    """
+    localnames, _, objs = find_mod_objs(modname, onlylocals=onlylocals)
+    for localnm, obj in zip(localnames, objs):
+        if localnm in skip:
+            continue
+
+        if inspect.isclass(obj):
+            if not inspect.getdoc(obj):
+                _warn_missing_docstring(modname, localnm, 'class', location)
+            for member in obj.__dict__:
+                if member.startswith('_'):
+                    continue
+                try:
+                    member_obj = getattr(obj, member)
+                except Exception:
+                    continue
+                if isinstance(member_obj, property):
+                    kind = 'property'
+                elif inspect.isroutine(member_obj):
+                    kind = 'method'
+                else:
+                    continue
+                if not inspect.getdoc(member_obj):
+                    _warn_missing_docstring(
+                        modname, f'{localnm}.{member}', kind, location)
+
+        elif inspect.isroutine(obj):
+            if not inspect.getdoc(obj):
+                _warn_missing_docstring(modname, localnm, 'function', location)
+
+
+def _warn_missing_docstring(modname, objname, kind, location):
+    logger = logging.getLogger(__name__)
+    msg = f"[automodapi] public {kind} '{modname}.{objname}' has no docstring"
+    logger.warning(msg, location=location)
+
+
 def _mod_info(modname, toskip=[], include=[], onlylocals=True):
     """
     Determines if a module is a module or a package and whether or not
@@ -476,6 +538,7 @@ def setup(app):
     app.add_config_value('automodapi_inheritance_diagram', True, True)
     app.add_config_value('automodapi_toctreedirnm', 'api', True)
     app.add_config_value('automodapi_writereprocessed', False, True)
+    app.add_config_value('automodapi_warn_missing_docstring', False, 'env')
 
     return {'parallel_read_safe': True,
             'parallel_write_safe': True}
